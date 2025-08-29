@@ -18,12 +18,18 @@
 #### 🎯 Livrables Semaine 1
 ```ascii
 LUNDI-MARDI: Event Storming Workshop
-├── 3 Bounded Contexts validés
+├── 4 Bounded Contexts validés (ajout Educational Content)
 ├── Ubiquitous Language défini  
 ├── Domain Events mappés
 └── Context Map finalisé
 
-MERCREDI-JEUDI: Test Infrastructure Setup
+MERCREDI: Analytics & Monitoring Setup
+├── PostHog configuration et integration
+├── Analytics event schema définition
+├── Privacy compliance setup (GDPR)
+└── User consent management
+
+JEUDI: Test Infrastructure Setup
 ├── Vitest configuration complète
 ├── Test utilities et builders
 ├── CI/CD pipeline avec tests
@@ -33,16 +39,18 @@ VENDREDI: Domain Layer Foundation
 ├── Base classes (Aggregate, ValueObject, DomainEvent)
 ├── Domain exceptions structure
 ├── Repository interfaces définies
+├── EventBus simple implementation
 └── Premier test unitaire (exemple)
 ```
 
 #### 🎯 Livrables Semaine 2-3
 ```ascii
 SEMAINE 2: Core Value Objects & Domain Services
-├── MoneyAmount avec tests complets
-├── QuestId, UserId, ProjectId
+├── MoneyAmount avec Currency support et tests complets
+├── QuestId, UserId, ProjectId, ContentId
+├── ExperiencePoints et Educational Content value objects
 ├── Domain Services interfaces
-└── Event Bus architecture
+└── Event Bus simple implementation avec handlers
 
 SEMAINE 3: Architecture Validation
 ├── Proof of Concept: Quest Aggregate (TDD)
@@ -55,6 +63,8 @@ SEMAINE 3: Architecture Validation
 - [ ] 100% tests unitaires domain layer passent
 - [ ] Event Storming validé par équipe produit  
 - [ ] Architecture decisions documentées
+- [ ] PostHog analytics complètement configuré
+- [ ] Privacy compliance et user consent opérationnels
 - [ ] Spike technique Convex integration réussi
 - [ ] Mobile mockups approuvés par UX
 
@@ -64,6 +74,71 @@ SEMAINE 3: Architecture Validation
 
 **Risque** : Integration Convex complexe  
 **Mitigation** : Spike technique early, adapter patterns DDD si nécessaire
+
+### 🔍 PostHog Analytics Implementation Details
+
+#### Phase 1 Setup Requirements
+```typescript
+// PostHog Configuration
+export const posthogConfig = {
+  apiKey: process.env.EXPO_PUBLIC_POSTHOG_KEY,
+  host: 'https://eu.posthog.com', // GDPR compliance
+  options: {
+    enableSessionReplay: false,    // Privacy-first
+    enableAutoCapture: false,      // Manual events only
+    enablePersonProfiles: true,    // User journey tracking
+  }
+};
+
+// Analytics Service Interface
+export interface AnalyticsService {
+  // User journey events
+  trackQuestStarted(questId: string, userLevel: string): void;
+  trackStepCompleted(questId: string, stepId: string, completionTimeMs: number, method: 'form' | 'voice'): void;
+  trackQuestCompleted(questId: string, totalTimeMs: number, experienceGained: number): void;
+  
+  // Financial events (privacy-safe)
+  trackProfileUpdated(fieldType: string, validationMethod: 'ai' | 'manual'): void;
+  trackCalculationPerformed(calculationType: string, resultRange: string): void;
+  
+  // AI interaction events
+  trackAISuggestionAccepted(suggestionType: string, contextScreen: string): void;
+  trackAIValidationCorrected(fieldType: string, confidenceScore: number): void;
+  
+  // User consent and privacy
+  setUserConsent(hasConsent: boolean): void;
+  identifyUser(userId: string, properties: UserProperties): void;
+}
+```
+
+#### Privacy-First Implementation
+```typescript
+// Data Sanitization for Financial Privacy
+export class PrivacyAwareAnalytics {
+  static sanitizeAmount(amount: number): string {
+    if (amount < 1000) return 'under_1k';
+    if (amount < 5000) return '1k_to_5k';
+    if (amount < 10000) return '5k_to_10k';
+    return 'over_10k';
+  }
+
+  static sanitizeUserProperties(profile: FinancialProfile): UserProperties {
+    return {
+      user_level: profile.getLevel(),
+      has_positive_balance: profile.hasPositiveBalance(),
+      debt_to_income_range: this.sanitizeRatio(profile.getDebtToIncomeRatio()),
+      completed_quests_count: profile.getCompletedQuestsCount(),
+      // NO sensitive financial data
+    };
+  }
+}
+```
+
+#### Event Schema Documentation
+- All events prefixed with `fourmi_` for namespace isolation
+- Required fields: `user_id`, `timestamp`, `session_id`, `app_version`
+- Privacy: No actual financial amounts, use ranges/percentages only
+- GDPR: User can request data export/deletion via PostHog API
 
 ## Phase 2: Domain Implementation (Core Aggregates)
 **Durée** : 3-4 semaines  

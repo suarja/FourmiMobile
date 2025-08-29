@@ -10,32 +10,40 @@
 ### Context Map
 
 ```ascii
-┌─────────────────────────────────────────────────────────────┐
-│                    CONTEXT MAP FOURMI                       │
-│                                                             │
-│  ┌─ USER PROGRESSION ─┐    ┌─ FINANCIAL DATA ─┐            │
-│  │ • Quêtes           │◄──►│ • Profil          │            │
-│  │ • Étapes           │    │ • Revenus/Dépenses│            │
-│  │ • Progression      │    │ • Validation IA   │            │
-│  │ • Récompenses      │    │ • Pending Facts   │            │
-│  └────────────────────┘    └───────────────────┘            │
-│           │                          │                      │
-│           │                          │                      │
-│           └──────────┬───────────────┘                      │
-│                      │                                      │
-│            ┌─ PROJECT MANAGEMENT ─┐                         │
-│            │ • Projets immobiliers │                        │
-│            │ • Simulations         │                        │
-│            │ • Comparaisons        │                        │
-│            │ • États FRESH/STALE   │                        │
-│            └───────────────────────┘                        │
-└─────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────┐
+│                       CONTEXT MAP FOURMI                        │
+│                                                                 │
+│  ┌─ USER PROGRESSION ─┐    ┌─ FINANCIAL DATA ─┐                │
+│  │ • Quêtes           │◄──►│ • Profil          │                │
+│  │ • Étapes           │    │ • Revenus/Dépenses│                │
+│  │ • Progression      │    │ • Validation IA   │                │
+│  │ • Experience Points│    │ • Pending Facts   │                │
+│  │ • Récompenses      │    │ • Currency Values │                │
+│  └────────────────────┘    └───────────────────┘                │
+│           │                          │                          │
+│           │     ┌─ EDUCATIONAL ─┐    │                          │
+│           └────►│ • Contenu      │◄───┘                          │
+│                 │ • Scénarios    │                              │
+│                 │ • Messages     │                              │
+│                 │ • Validations  │                              │
+│                 └────────────────┘                              │
+│                          │                                      │
+│                          │                                      │
+│                ┌─ PROJECT MANAGEMENT ─┐                         │
+│                │ • Projets immobiliers │                        │
+│                │ • Simulations         │                        │
+│                │ • Comparaisons        │                        │
+│                │ • États FRESH/STALE   │                        │
+│                └───────────────────────┘                        │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
 **Relations entre contextes** :
 - **USER PROGRESSION ↔ FINANCIAL DATA** : Shared Kernel (données utilisateur communes)
 - **USER PROGRESSION → PROJECT MANAGEMENT** : Customer/Supplier (progression débloque projets)
 - **FINANCIAL DATA → PROJECT MANAGEMENT** : Customer/Supplier (données alimentent projets)
+- **EDUCATIONAL → USER PROGRESSION** : Customer/Supplier (contenu éducatif pour quêtes)
+- **EDUCATIONAL → FINANCIAL DATA** : Open/Host (validation des scénarios éducatifs)
 
 ## Bounded Context 1: USER PROGRESSION
 
@@ -150,6 +158,120 @@ export enum ProgressionLevel {
 }
 ```
 
+#### ExperiencePoints Aggregate (Racine)
+
+```typescript
+export class ExperiencePoints {
+  private constructor(
+    private readonly userId: UserId,
+    private currentXP: number,
+    private level: ExperienceLevel,
+    private earnedRewards: Reward[],
+    private lastLevelUp: Date | null,
+    private xpHistory: XPTransaction[]
+  ) {}
+
+  // Factory methods
+  static create(userId: UserId): ExperiencePoints
+  static fromSnapshot(snapshot: XPSnapshot): ExperiencePoints
+
+  // Business methods
+  earnXP(amount: number, source: XPSource, context: string): DomainEvent[] {
+    const oldLevel = this.level;
+    const oldXP = this.currentXP;
+    
+    this.currentXP += amount;
+    this.xpHistory.push(new XPTransaction(amount, source, context, new Date()));
+    
+    const newLevel = this.calculateLevelFromXP(this.currentXP);
+    const events: DomainEvent[] = [
+      new XPEarnedEvent(this.userId, amount, source, context)
+    ];
+
+    if (newLevel !== oldLevel) {
+      this.level = newLevel;
+      this.lastLevelUp = new Date();
+      const levelReward = this.generateLevelReward(newLevel);
+      this.earnedRewards.push(levelReward);
+      
+      events.push(new LevelUpEvent(this.userId, oldLevel, newLevel, levelReward));
+    }
+
+    return events;
+  }
+
+  // Queries
+  getCurrentLevel(): ExperienceLevel { return this.level; }
+  getXPForNextLevel(): number {
+    return this.getXPThresholdForLevel(this.level.getNext()) - this.currentXP;
+  }
+  
+  canEarnXP(amount: number, source: XPSource): boolean {
+    // Business rule: daily limits, source validations
+    const dailyXP = this.getDailyXPFromSource(source);
+    return dailyXP + amount <= this.getDailyLimitForSource(source);
+  }
+
+  private calculateLevelFromXP(xp: number): ExperienceLevel {
+    if (xp < 500) return ExperienceLevel.BEGINNER;
+    if (xp < 1500) return ExperienceLevel.INTERMEDIATE; 
+    if (xp < 3000) return ExperienceLevel.ADVANCED;
+    return ExperienceLevel.EXPERT;
+  }
+
+  private generateLevelReward(level: ExperienceLevel): Reward {
+    const rewardMap = new Map([
+      [ExperienceLevel.INTERMEDIATE, new Reward('badge', 'Budget Master', 'Maîtrise des bases budgétaires')],
+      [ExperienceLevel.ADVANCED, new Reward('feature', 'Advanced Analysis', 'Analyses financières avancées débloquées')],
+      [ExperienceLevel.EXPERT, new Reward('title', 'Financial Expert', 'Expert financier certifié Fourmi')]
+    ]);
+    return rewardMap.get(level) || new Reward('badge', 'Achievement', 'Nouveau niveau atteint');
+  }
+}
+
+// Value Objects
+export class ExperienceLevel extends ValueObject<string> {
+  static readonly BEGINNER = new ExperienceLevel('beginner');
+  static readonly INTERMEDIATE = new ExperienceLevel('intermediate');
+  static readonly ADVANCED = new ExperienceLevel('advanced');  
+  static readonly EXPERT = new ExperienceLevel('expert');
+
+  getNext(): ExperienceLevel {
+    const levels = [ExperienceLevel.BEGINNER, ExperienceLevel.INTERMEDIATE, 
+                   ExperienceLevel.ADVANCED, ExperienceLevel.EXPERT];
+    const currentIndex = levels.findIndex(l => l.equals(this));
+    return levels[Math.min(currentIndex + 1, levels.length - 1)];
+  }
+}
+
+export enum XPSource {
+  QUEST_COMPLETION = 'quest_completion',
+  STEP_COMPLETION = 'step_completion',
+  PROFILE_UPDATE = 'profile_update',
+  AI_INTERACTION = 'ai_interaction',
+  PROJECT_CREATION = 'project_creation',
+  DAILY_LOGIN = 'daily_login'
+}
+
+export class Reward {
+  constructor(
+    public readonly type: 'badge' | 'feature' | 'title' | 'unlock',
+    public readonly name: string,
+    public readonly description: string,
+    public readonly earnedAt: Date = new Date()
+  ) {}
+}
+
+export class XPTransaction {
+  constructor(
+    public readonly amount: number,
+    public readonly source: XPSource,
+    public readonly context: string,
+    public readonly earnedAt: Date
+  ) {}
+}
+```
+
 ### Domain Services
 
 ```typescript
@@ -253,7 +375,10 @@ export class FinancialProfile {
 
 // Value Objects
 export class MoneyAmount extends ValueObject<number> {
-  constructor(private cents: number) {
+  constructor(
+    private cents: number,
+    private currency: Currency = Currency.EUR
+  ) {
     super(cents);
     if (!Number.isInteger(cents)) {
       throw new DomainError('Money amount must be in cents (integer)');
@@ -261,24 +386,79 @@ export class MoneyAmount extends ValueObject<number> {
   }
 
   static fromEuros(euros: number): MoneyAmount {
-    return new MoneyAmount(Math.round(euros * 100));
+    return new MoneyAmount(Math.round(euros * 100), Currency.EUR);
   }
 
-  toEuros(): number {
-    return this.cents / 100;
+  static fromAmount(amount: number, currency: Currency): MoneyAmount {
+    const multiplier = currency.getSubunitMultiplier();
+    return new MoneyAmount(Math.round(amount * multiplier), currency);
+  }
+
+  toMajorUnit(): number {
+    return this.cents / this.currency.getSubunitMultiplier();
   }
 
   add(other: MoneyAmount): MoneyAmount {
-    return new MoneyAmount(this.cents + other.cents);
+    if (!this.currency.equals(other.currency)) {
+      throw new DomainError('Cannot add amounts with different currencies');
+    }
+    return new MoneyAmount(this.cents + other.cents, this.currency);
   }
 
   subtract(other: MoneyAmount): MoneyAmount {
-    return new MoneyAmount(this.cents - other.cents);
+    if (!this.currency.equals(other.currency)) {
+      throw new DomainError('Cannot subtract amounts with different currencies');
+    }
+    return new MoneyAmount(this.cents - other.cents, this.currency);
   }
 
   isNegative(): boolean {
     return this.cents < 0;
   }
+
+  getCurrency(): Currency {
+    return this.currency;
+  }
+
+  format(): string {
+    const amount = this.toMajorUnit();
+    return `${amount.toFixed(this.currency.getDecimalPlaces())} ${this.currency.getSymbol()}`;
+  }
+}
+
+// Currency Value Object
+export class Currency extends ValueObject<string> {
+  static readonly EUR = new Currency('EUR', '€', 2, 100);
+  static readonly USD = new Currency('USD', '$', 2, 100);
+  static readonly GBP = new Currency('GBP', '£', 2, 100);
+
+  private constructor(
+    private readonly code: string,
+    private readonly symbol: string,
+    private readonly decimalPlaces: number,
+    private readonly subunitMultiplier: number
+  ) {
+    super(code);
+  }
+
+  static fromCode(code: string): Currency {
+    const currencies = new Map([
+      ['EUR', Currency.EUR],
+      ['USD', Currency.USD], 
+      ['GBP', Currency.GBP]
+    ]);
+    
+    const currency = currencies.get(code.toUpperCase());
+    if (!currency) {
+      throw new DomainError(`Unsupported currency: ${code}`);
+    }
+    return currency;
+  }
+
+  getCode(): string { return this.code; }
+  getSymbol(): string { return this.symbol; }
+  getDecimalPlaces(): number { return this.decimalPlaces; }
+  getSubunitMultiplier(): number { return this.subunitMultiplier; }
 }
 
 export class Income {
@@ -480,6 +660,225 @@ export class RentVsBuyProjectType extends ProjectType {
 }
 ```
 
+## Bounded Context 4: EDUCATIONAL CONTENT
+
+### Responsabilités
+- Gérer le contenu éducatif des quêtes de façon indépendante
+- Orchestrer les scénarios pédagogiques et messages contextuels  
+- Valider la cohérence éducative avec les données financières
+- Maintenir la progression pédagogique et adaptation au niveau utilisateur
+
+### Agrégats
+
+#### EducationalContent Aggregate (Racine)
+
+```typescript
+export class EducationalContent {
+  private constructor(
+    private readonly id: ContentId,
+    private readonly questId: QuestId,
+    private scenarios: EducationalScenario[],
+    private validationRules: ContentValidationRule[],
+    private adaptationLogic: ContentAdaptation,
+    private metadata: ContentMetadata
+  ) {}
+
+  // Factory methods
+  static createForQuest(questId: QuestId, scenarios: EducationalScenario[]): EducationalContent
+  static fromSnapshot(snapshot: ContentSnapshot): EducationalContent
+
+  // Business methods
+  getScenarioForStep(stepId: StepId, userContext: UserContext): EducationalScenario {
+    const applicableScenarios = this.scenarios.filter(s => 
+      s.appliesTo(stepId, userContext.getLevel(), userContext.getProfile())
+    );
+    
+    return this.adaptationLogic.selectBestScenario(applicableScenarios, userContext);
+  }
+
+  validateContentConsistency(financialData: FinancialProfile): ValidationResult {
+    const issues: ValidationIssue[] = [];
+    
+    this.validationRules.forEach(rule => {
+      const result = rule.validate(this.scenarios, financialData);
+      if (!result.isValid()) {
+        issues.push(...result.getIssues());
+      }
+    });
+
+    return new ValidationResult(issues);
+  }
+
+  adaptToUserLevel(userLevel: ExperienceLevel): DomainEvent[] {
+    const oldScenarios = [...this.scenarios];
+    this.scenarios = this.scenarios.map(scenario => 
+      scenario.adaptToLevel(userLevel)
+    );
+
+    if (this.hasSignificantChanges(oldScenarios, this.scenarios)) {
+      return [new ContentAdaptedEvent(this.id, userLevel, this.questId)];
+    }
+    return [];
+  }
+
+  // Queries
+  getEstimatedReadingTime(): Duration {
+    return this.scenarios.reduce((total, scenario) => 
+      total.add(scenario.getEstimatedReadingTime()), Duration.zero()
+    );
+  }
+
+  getComplexityScore(): ComplexityScore {
+    const averageComplexity = this.scenarios
+      .map(s => s.getComplexityScore().getValue())
+      .reduce((sum, score) => sum + score, 0) / this.scenarios.length;
+    
+    return new ComplexityScore(Math.round(averageComplexity));
+  }
+}
+
+// Educational Value Objects
+export class EducationalScenario {
+  constructor(
+    private readonly id: ScenarioId,
+    private messages: ContextualMessage[],
+    private explanations: FinancialExplanation[],
+    private interactionPrompts: InteractionPrompt[],
+    private applicabilityRules: ApplicabilityRule[]
+  ) {}
+
+  appliesTo(stepId: StepId, userLevel: ExperienceLevel, profile: FinancialProfile): boolean {
+    return this.applicabilityRules.every(rule => 
+      rule.evaluate(stepId, userLevel, profile)
+    );
+  }
+
+  adaptToLevel(level: ExperienceLevel): EducationalScenario {
+    const adaptedMessages = this.messages.map(msg => msg.adaptToLevel(level));
+    const adaptedExplanations = this.explanations.filter(exp => 
+      exp.isAppropriateForLevel(level)
+    );
+
+    return new EducationalScenario(
+      this.id,
+      adaptedMessages,
+      adaptedExplanations,
+      this.interactionPrompts,
+      this.applicabilityRules
+    );
+  }
+
+  getEstimatedReadingTime(): Duration {
+    const wordsCount = this.messages.reduce((count, msg) => 
+      count + msg.getWordCount(), 0
+    );
+    return Duration.fromMinutes(Math.ceil(wordsCount / 200)); // 200 words/minute
+  }
+
+  getComplexityScore(): ComplexityScore {
+    const messageComplexity = this.messages.reduce((sum, msg) => 
+      sum + msg.getComplexityScore(), 0
+    ) / this.messages.length;
+    
+    const explanationComplexity = this.explanations.reduce((sum, exp) => 
+      sum + exp.getComplexityScore(), 0
+    ) / Math.max(this.explanations.length, 1);
+
+    return new ComplexityScore((messageComplexity + explanationComplexity) / 2);
+  }
+}
+
+export class ContextualMessage {
+  constructor(
+    private readonly id: MessageId,
+    private content: string,
+    private level: MessageLevel,
+    private triggers: MessageTrigger[],
+    private personalization: PersonalizationRule[]
+  ) {}
+
+  adaptToLevel(userLevel: ExperienceLevel): ContextualMessage {
+    if (this.level.isTooAdvancedFor(userLevel)) {
+      return this.simplify();
+    }
+    if (this.level.isTooBasicFor(userLevel)) {
+      return this.enrich();
+    }
+    return this;
+  }
+
+  getWordCount(): number {
+    return this.content.split(/\s+/).length;
+  }
+
+  getComplexityScore(): number {
+    const sentenceCount = this.content.split(/[.!?]+/).length;
+    const avgWordsPerSentence = this.getWordCount() / sentenceCount;
+    
+    // Simple complexity heuristic
+    if (avgWordsPerSentence < 10) return 1; // Simple
+    if (avgWordsPerSentence < 15) return 2; // Medium  
+    return 3; // Complex
+  }
+}
+
+export enum MessageLevel {
+  BEGINNER = 'beginner',
+  INTERMEDIATE = 'intermediate', 
+  ADVANCED = 'advanced'
+}
+
+export class ComplexityScore extends ValueObject<number> {
+  constructor(score: number) {
+    super(score);
+    if (score < 1 || score > 5) {
+      throw new DomainError('Complexity score must be between 1 and 5');
+    }
+  }
+
+  isAppropriateForLevel(level: ExperienceLevel): boolean {
+    const levelScoreMap = new Map([
+      [ExperienceLevel.BEGINNER, [1, 2]],
+      [ExperienceLevel.INTERMEDIATE, [2, 3, 4]],
+      [ExperienceLevel.ADVANCED, [3, 4, 5]],
+      [ExperienceLevel.EXPERT, [4, 5]]
+    ]);
+
+    const appropriateScores = levelScoreMap.get(level) || [1, 2];
+    return appropriateScores.includes(this.value);
+  }
+}
+```
+
+### Domain Services Educational
+
+```typescript
+export class ContentAdaptationService {
+  constructor(
+    private contentRepo: EducationalContentRepository,
+    private userProgressionRepo: UserProgressionRepository
+  ) {}
+
+  async adaptContentForUser(questId: QuestId, userId: UserId): Promise<EducationalContent> {
+    const content = await this.contentRepo.getByQuestId(questId);
+    const progression = await this.userProgressionRepo.getByUserId(userId);
+    
+    const userLevel = progression.getCurrentLevel();
+    const events = content.adaptToUserLevel(userLevel);
+    
+    await this.contentRepo.save(content);
+    return content;
+  }
+
+  async validateContentConsistency(questId: QuestId, userId: UserId): Promise<ValidationResult> {
+    const content = await this.contentRepo.getByQuestId(questId);
+    const financialProfile = await this.financialProfileRepo.getByUserId(userId);
+    
+    return content.validateContentConsistency(financialProfile);
+  }
+}
+```
+
 ## Domain Events
 
 ### Event Definitions
@@ -540,6 +939,46 @@ export class ProjectCalculatedEvent extends DomainEvent {
     public readonly projectId: ProjectId,
     public readonly results: ProjectResults,
     public readonly calculatedAt: Date = new Date()
+  ) { super(); }
+}
+
+// Experience Points Events
+export class XPEarnedEvent extends DomainEvent {
+  constructor(
+    public readonly userId: UserId,
+    public readonly amount: number,
+    public readonly source: XPSource,
+    public readonly context: string,
+    public readonly earnedAt: Date = new Date()
+  ) { super(); }
+}
+
+export class LevelUpEvent extends DomainEvent {
+  constructor(
+    public readonly userId: UserId,
+    public readonly oldLevel: ExperienceLevel,
+    public readonly newLevel: ExperienceLevel,
+    public readonly reward: Reward,
+    public readonly levelUpAt: Date = new Date()
+  ) { super(); }
+}
+
+// Educational Content Events
+export class ContentAdaptedEvent extends DomainEvent {
+  constructor(
+    public readonly contentId: ContentId,
+    public readonly userLevel: ExperienceLevel,
+    public readonly questId: QuestId,
+    public readonly adaptedAt: Date = new Date()
+  ) { super(); }
+}
+
+export class ContentValidationFailedEvent extends DomainEvent {
+  constructor(
+    public readonly contentId: ContentId,
+    public readonly questId: QuestId,
+    public readonly validationIssues: ValidationIssue[],
+    public readonly failedAt: Date = new Date()
   ) { super(); }
 }
 ```
@@ -612,6 +1051,20 @@ export interface ProjectRepository {
   getByType(type: ProjectType, userId: UserId): Promise<Project[]>;
   save(project: Project): Promise<void>;
 }
+
+// Experience Points Bounded Context
+export interface ExperiencePointsRepository {
+  getByUserId(userId: UserId): Promise<ExperiencePoints>;
+  save(experiencePoints: ExperiencePoints): Promise<void>;
+}
+
+// Educational Content Bounded Context  
+export interface EducationalContentRepository {
+  getByQuestId(questId: QuestId): Promise<EducationalContent>;
+  getById(id: ContentId): Promise<EducationalContent>;
+  getByUserLevel(level: ExperienceLevel): Promise<EducationalContent[]>;
+  save(content: EducationalContent): Promise<void>;
+}
 ```
 
 ## Domain Services
@@ -655,4 +1108,111 @@ export class ProjectRecommendationService {
 }
 ```
 
-Cette modélisation DDD fournit une base solide pour l'implémentation TDD, avec des bounded contexts clairement séparés, des agrégats avec logique métier encapsulée, et un système d'événements pour l'intégration entre contextes.
+## Event Bus Architecture - Decision & Implementation
+
+### Architecture Decision: Event-Driven vs Simple Integration
+
+**Decision**: Utiliser un EventBus simple pour MVP, évolution vers Event Sourcing pour v2
+
+**Rationale**:
+- MVP nécessite intégration cross-context mais pas complexité Event Sourcing
+- Event Bus simple suffit pour notifications inter-agrégats
+- Foundation pour évolution future vers CQRS/Event Sourcing
+
+### EventBus MVP Implementation
+
+```typescript
+export interface DomainEventBus {
+  publish<T extends DomainEvent>(event: T): Promise<void>;
+  publishAll(events: DomainEvent[]): Promise<void>;
+  subscribe<T extends DomainEvent>(
+    eventType: new (...args: any[]) => T, 
+    handler: EventHandler<T>
+  ): void;
+}
+
+export class SimpleDomainEventBus implements DomainEventBus {
+  private handlers: Map<string, EventHandler<any>[]> = new Map();
+
+  async publish<T extends DomainEvent>(event: T): Promise<void> {
+    const eventType = event.constructor.name;
+    const handlersForEvent = this.handlers.get(eventType) || [];
+    
+    // Execute handlers sequentially for consistency
+    for (const handler of handlersForEvent) {
+      await handler.handle(event);
+    }
+  }
+
+  async publishAll(events: DomainEvent[]): Promise<void> {
+    // Process events in order to maintain consistency
+    for (const event of events) {
+      await this.publish(event);
+    }
+  }
+
+  subscribe<T extends DomainEvent>(
+    eventType: new (...args: any[]) => T,
+    handler: EventHandler<T>
+  ): void {
+    const typeName = eventType.name;
+    const existing = this.handlers.get(typeName) || [];
+    this.handlers.set(typeName, [...existing, handler]);
+  }
+}
+
+// Event Handler Pattern
+export interface EventHandler<T extends DomainEvent> {
+  handle(event: T): Promise<void>;
+  canHandle(event: DomainEvent): boolean;
+}
+
+// Example: XP Handler for Quest Completion
+export class QuestCompletionXPHandler implements EventHandler<QuestCompletedEvent> {
+  constructor(
+    private xpRepo: ExperiencePointsRepository,
+    private eventBus: DomainEventBus
+  ) {}
+
+  async handle(event: QuestCompletedEvent): Promise<void> {
+    const xpPoints = await this.xpRepo.getByUserId(event.userId);
+    const xpAmount = this.calculateXPForQuest(event.questId, event.results);
+    
+    const xpEvents = xpPoints.earnXP(xpAmount, XPSource.QUEST_COMPLETION, event.questId.value);
+    await this.xpRepo.save(xpPoints);
+    
+    // Propagate XP events
+    await this.eventBus.publishAll(xpEvents);
+  }
+
+  canHandle(event: DomainEvent): boolean {
+    return event instanceof QuestCompletedEvent;
+  }
+
+  private calculateXPForQuest(questId: QuestId, results: QuestResults): number {
+    // Business logic: XP based on quest type and completion quality
+    const baseXP = new Map([
+      ['budget_setup', 100],
+      ['financial_habits', 150], 
+      ['project_creation', 200]
+    ]);
+    
+    return baseXP.get(questId.value) || 50;
+  }
+}
+```
+
+### Event Bus vs Event Sourcing - Future Evolution
+
+**For v2 Consideration**:
+- **Event Sourcing**: Store all domain events as immutable log
+- **CQRS**: Separate command and query responsibilities  
+- **Sagas**: Long-running business processes
+- **Projections**: Read-optimized views from event stream
+
+**MVP Justification**: 
+- Simple EventBus handles cross-aggregate communication
+- Repository pattern abstracts persistence complexity
+- Foundation allows future migration to Event Sourcing without breaking contracts
+
+Cette modélisation DDD enrichie fournit une base solide pour l'implémentation TDD, avec des bounded contexts clairement séparés, des agrégats avec logique métier encapsulée, un système d'événements pour l'intégration entre contextes, et une roadmap claire pour l'évolution architecturale.
