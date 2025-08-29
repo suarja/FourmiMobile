@@ -93,10 +93,12 @@ export function App() {
     config,
   }
 
+  const POSTHOG_KEY = process.env.EXPO_PUBLIC_POSTHOG_KEY
+
   // otherwise, we're ready to render the app
   return (
     <PostHogProvider
-      apiKey="phc_Ap2aFcZgz14zfN6gs67642rCG7UxWsFtsJsU01ETbuY"
+      apiKey={POSTHOG_KEY}
       options={{
         host: "https://eu.i.posthog.com",
         enableSessionReplay: true,

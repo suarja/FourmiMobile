@@ -45,12 +45,12 @@ VENDREDI: Domain Layer Foundation
 
 #### 🎯 Livrables Semaine 2-3
 ```ascii
-SEMAINE 2: Core Value Objects & Domain Services
+SEMAINE 2: Core Value Objects & Application Services
 ├── MoneyAmount avec Currency support et tests complets
-├── QuestId, UserId, ProjectId, ContentId
-├── ExperiencePoints et Educational Content value objects
-├── Domain Services interfaces
-└── Event Bus simple implementation avec handlers
+├── QuestId, UserId, ProjectId, XPPoints value objects
+├── RewardService et EducationalContentService (Application Layer)
+├── Use Cases pattern avec dependency injection
+└── Repository interfaces définies
 
 SEMAINE 3: Architecture Validation
 ├── Proof of Concept: Quest Aggregate (TDD)
@@ -178,15 +178,15 @@ export class Quest {
 ```ascii
 SPRINT 1 (Week 3): Quest Aggregate
 ├── Business rules: prerequisites, validation
-├── Domain events: QuestStarted, StepCompleted  
+├── Domain logic sans events complexes
 ├── Integration tests avec mock repository
 └── 90%+ coverage tests unitaires
 
 SPRINT 2 (Week 4): UserProgression Aggregate  
-├── Gamification logic: XP, levels, rewards
+├── XP management (Value Object pattern)
 ├── Feature unlocking business rules
-├── Quest orchestration service
-└── Event handlers cross-aggregate
+├── Use Cases orchestration (CompleteQuestUseCase)
+└── Direct service communication
 ```
 
 ### Week 5-6: Financial Data Context
@@ -199,17 +199,18 @@ SPRINT 3 (Week 5): FinancialProfile Aggregate
 ├── Consistency checks et health score
 └── Integration tests avec données réelles
 
-SPRINT 4 (Week 6): PendingFactsProcessor Aggregate
-├── IA extraction avec validation humaine  
-├── Duplicate detection algorithms
-├── Confidence scoring business logic
-└── Event-driven fact approval workflow
+SPRINT 4 (Week 6): Application Services Setup
+├── RewardService avec XP calculation logic
+├── EducationalContentService indépendant  
+├── Use Cases implementation (Complete/Start Quest)
+└── Dependency injection container setup
 ```
 
 ### 📊 Success Criteria Phase 2
 - [ ] 3 agrégats core implémentés avec >90% coverage
 - [ ] Business rules documentées et testées
-- [ ] Domain events flow validé
+- [ ] Use Cases orchestration fonctionnelle 
+- [ ] Application services opérationnels
 - [ ] Integration tests passent sur environnement test
 - [ ] Performance: <100ms pour calculs financiers
 
@@ -248,34 +249,35 @@ export class QuestConvexRepository implements QuestRepository {
 ```ascii
 SPRINT 5 (Week 7): Repository Implementations
 ├── Quest, UserProgression, FinancialProfile repositories
-├── Event store avec Convex tables
+├── Convex integration sans Event Store complexe
 ├── Transaction management patterns
 └── Integration tests repository layer
 
-SPRINT 6 (Week 8): Application Services
-├── Command handlers (StartQuest, CompleteStep)
-├── Query handlers (GetProgression, GetQuests)  
-├── Event handlers coordination
+SPRINT 6 (Week 8): Use Cases Integration
+├── Use Cases complete implementation (StartQuest, CompleteQuest)
+├── Service integration (Reward + Educational Content)
+├── Dependencies injection container finalisé  
 └── Anti-corruption layer design
 ```
 
-### Week 9: Event Sourcing & CQRS
+### Week 9: Simplified Persistence & Queries
 
-#### 🎯 Event Store Design
+#### 🎯 Convex Tables Design (Simplified)
 ```ascii
-CONVEX TABLES:
-├── domain_events: { aggregateId, type, data, version, timestamp }
-├── aggregate_snapshots: { aggregateId, type, data, version }
-├── projections: { id, type, data, lastEventVersion }
-└── saga_state: { sagaId, type, currentStep, data }
+CONVEX TABLES (MVP):
+├── quests: { id, type, status, steps, metadata }
+├── user_progressions: { userId, activeQuest, completedQuests, xpPoints, level }
+├── financial_profiles: { userId, income, expenses, loans, calculatedBalance }
+├── pending_facts: { id, userId, source, data, status, confidence }
+└── projects: { id, userId, type, parameters, calculations, status }
 ```
 
 ### 📊 Success Criteria Phase 3
 - [ ] Repositories implementés avec tests d'intégration
-- [ ] Event sourcing fonctionnel
-- [ ] Command/Query separation claire
+- [ ] Use Cases orchestration complète
+- [ ] Services integration fonctionnelle
 - [ ] Performance: <200ms pour requêtes complexes
-- [ ] Zero data loss sur événements critiques
+- [ ] Zero data loss avec Convex transactions
 
 ## Phase 4: Application Layer & Use Cases  
 **Durée** : 2-3 semaines
@@ -283,30 +285,41 @@ CONVEX TABLES:
 
 ### Week 10-11: Use Cases Implementation
 
-#### 🎯 Use Case Example: Complete Quest Flow
+#### 🎯 Use Case Example: Complete Quest Flow (Simplified)
 ```typescript
-// Application Service
-export class QuestOrchestrationService {
-  async completeQuest(command: CompleteQuestCommand): Promise<void> {
+// Application Layer - Use Case
+export class CompleteQuestUseCase {
+  constructor(
+    private questRepo: QuestRepository,
+    private progressionRepo: UserProgressionRepository,
+    private rewardService: RewardService,
+    private analytics: AnalyticsService
+  ) {}
+
+  async execute(questId: QuestId, userId: UserId, results: QuestResults): Promise<void> {
     // 1. Load aggregates
-    const quest = await this.questRepo.getById(command.questId);
-    const progression = await this.progressionRepo.getByUserId(command.userId);
+    const quest = await this.questRepo.getById(questId);
+    const progression = await this.progressionRepo.getByUserId(userId);
     
     // 2. Business validation
-    if (!quest.canBeCompletedBy(command.userId)) {
+    if (!quest.canBeCompletedBy(userId)) {
       throw new DomainError('Quest cannot be completed');
     }
     
-    // 3. Execute business logic
-    const questEvents = quest.complete(command.results);
-    const progressionEvents = progression.completeQuest(command.questId, command.results);
+    // 3. Domain business logic
+    quest.complete(results);
+    progression.completeQuest(questId, results);
     
-    // 4. Persist changes
+    // 4. Cross-context orchestration (direct calls)
+    const xpGained = this.rewardService.calculateXPForQuest(quest.getType());
+    progression.addExperiencePoints(XPPoints.create(xpGained));
+    
+    // 5. Persist changes
     await this.questRepo.save(quest);
     await this.progressionRepo.save(progression);
     
-    // 5. Publish events
-    await this.eventBus.publishAll([...questEvents, ...progressionEvents]);
+    // 6. Analytics (no domain events needed)
+    this.analytics.trackQuestCompleted(questId.value, xpGained);
   }
 }
 ```

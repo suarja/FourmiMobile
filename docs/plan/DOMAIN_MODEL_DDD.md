@@ -11,30 +11,30 @@
 
 ```ascii
 ┌─────────────────────────────────────────────────────────────────┐
-│                       CONTEXT MAP FOURMI                        │
+│                    SIMPLIFIED CONTEXT MAP FOURMI                │
 │                                                                 │
 │  ┌─ USER PROGRESSION ─┐    ┌─ FINANCIAL DATA ─┐                │
 │  │ • Quêtes           │◄──►│ • Profil          │                │
 │  │ • Étapes           │    │ • Revenus/Dépenses│                │
 │  │ • Progression      │    │ • Validation IA   │                │
-│  │ • Experience Points│    │ • Pending Facts   │                │
-│  │ • Récompenses      │    │ • Currency Values │                │
-│  └────────────────────┘    └───────────────────┘                │
+│  │ • XP (Value Object)│    │ • Pending Facts   │                │
+│  └────────────────────┘    │ • Currency Values │                │
+│           │                └───────────────────┘                │
 │           │                          │                          │
-│           │     ┌─ EDUCATIONAL ─┐    │                          │
-│           └────►│ • Contenu      │◄───┘                          │
-│                 │ • Scénarios    │                              │
-│                 │ • Messages     │                              │
-│                 │ • Validations  │                              │
-│                 └────────────────┘                              │
-│                          │                                      │
-│                          │                                      │
-│                ┌─ PROJECT MANAGEMENT ─┐                         │
-│                │ • Projets immobiliers │                        │
-│                │ • Simulations         │                        │
-│                │ • Comparaisons        │                        │
-│                │ • États FRESH/STALE   │                        │
-│                └───────────────────────┘                        │
+│           │                          │                          │
+│           │                ┌─ PROJECT MANAGEMENT ─┐             │
+│           └───────────────►│ • Projets immobiliers │             │
+│                            │ • Simulations         │             │
+│                            │ • Comparaisons        │             │
+│                            │ • États FRESH/STALE   │             │
+│                            └───────────────────────┘             │
+│                                                                 │
+│            APPLICATION SERVICES (Orchestration)                 │
+│  ┌──────────────────────────────────────────────────────────┐   │
+│  │ • RewardService (XP calculation)                         │   │
+│  │ • EducationalContentService (indépendant)               │   │
+│  │ • Use Cases (CompleteQuestUseCase, etc.)                │   │
+│  └──────────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -42,8 +42,11 @@
 - **USER PROGRESSION ↔ FINANCIAL DATA** : Shared Kernel (données utilisateur communes)
 - **USER PROGRESSION → PROJECT MANAGEMENT** : Customer/Supplier (progression débloque projets)
 - **FINANCIAL DATA → PROJECT MANAGEMENT** : Customer/Supplier (données alimentent projets)
-- **EDUCATIONAL → USER PROGRESSION** : Customer/Supplier (contenu éducatif pour quêtes)
-- **EDUCATIONAL → FINANCIAL DATA** : Open/Host (validation des scénarios éducatifs)
+
+**Application Services** :
+- **Use Cases** orchestrent communication inter-contextes (pas d'EventBus)
+- **RewardService** gère XP/gamification via callbacks directs
+- **EducationalContentService** indépendant, appelé par Use Cases
 
 ## Bounded Context 1: USER PROGRESSION
 
@@ -120,37 +123,55 @@ export class UserProgression {
     private activeQuest: QuestId | null,
     private completedQuests: Map<QuestId, CompletionData>,
     private unlockedFeatures: Set<FeatureId>,
-    private level: ProgressionLevel,
-    private experience: ExperiencePoints
+    private experiencePoints: XPPoints
   ) {}
 
   // Business methods
-  startQuest(questId: QuestId): DomainEvent[]
-  completeQuest(questId: QuestId, results: QuestResults): DomainEvent[]
-  abandonQuest(questId: QuestId, reason: string): DomainEvent[]
-  unlockFeature(featureId: FeatureId): DomainEvent[]
+  startQuest(questId: QuestId): void
+  completeQuest(questId: QuestId, results: QuestResults): void
+  abandonQuest(questId: QuestId, reason: string): void
+  unlockFeature(featureId: FeatureId): void
+  
+  // XP Management (Value Object)
+  addExperiencePoints(points: XPPoints): void {
+    this.experiencePoints = this.experiencePoints.add(points);
+  }
 
   // Queries
   getAvailableQuests(allQuests: Quest[]): Quest[]
-  getCurrentLevel(): ProgressionLevel
+  getCurrentLevel(): UserLevel
   getNextMilestone(): Milestone | null
   hasCompletedQuest(questId: QuestId): boolean
   canAccessFeature(featureId: FeatureId): boolean
-
-  // Progression calculation
-  private calculateLevelFromExperience(): ProgressionLevel
-  private getExperienceForQuest(questType: QuestType): number
-}
-
-// Value Objects
-export class ExperiencePoints extends ValueObject<number> {
-  static create(value: number): ExperiencePoints {
-    if (value < 0) throw new DomainError('Experience cannot be negative');
-    return new ExperiencePoints(value);
+  getExperiencePoints(): XPPoints
+  
+  // Level calculation from XP
+  private calculateLevelFromXP(): UserLevel {
+    const xp = this.experiencePoints.getValue();
+    if (xp < 500) return UserLevel.BEGINNER;
+    if (xp < 1500) return UserLevel.INTERMEDIATE;
+    if (xp < 3000) return UserLevel.ADVANCED;
+    return UserLevel.EXPERT;
   }
 }
 
-export enum ProgressionLevel {
+// Value Objects
+export class XPPoints extends ValueObject<number> {
+  static create(value: number): XPPoints {
+    if (value < 0) throw new DomainError('Experience cannot be negative');
+    return new XPPoints(value);
+  }
+  
+  add(other: XPPoints): XPPoints {
+    return XPPoints.create(this.value + other.value);
+  }
+  
+  getValue(): number {
+    return this.value;
+  }
+}
+
+export enum UserLevel {
   BEGINNER = 'beginner',      // 0-499 XP
   INTERMEDIATE = 'intermediate', // 500-1499 XP  
   ADVANCED = 'advanced',      // 1500-2999 XP
@@ -158,148 +179,103 @@ export enum ProgressionLevel {
 }
 ```
 
-#### ExperiencePoints Aggregate (Racine)
+## Application Layer Services (Simplified)
+
+### Use Cases Pattern
 
 ```typescript
-export class ExperiencePoints {
-  private constructor(
-    private readonly userId: UserId,
-    private currentXP: number,
-    private level: ExperienceLevel,
-    private earnedRewards: Reward[],
-    private lastLevelUp: Date | null,
-    private xpHistory: XPTransaction[]
-  ) {}
-
-  // Factory methods
-  static create(userId: UserId): ExperiencePoints
-  static fromSnapshot(snapshot: XPSnapshot): ExperiencePoints
-
-  // Business methods
-  earnXP(amount: number, source: XPSource, context: string): DomainEvent[] {
-    const oldLevel = this.level;
-    const oldXP = this.currentXP;
-    
-    this.currentXP += amount;
-    this.xpHistory.push(new XPTransaction(amount, source, context, new Date()));
-    
-    const newLevel = this.calculateLevelFromXP(this.currentXP);
-    const events: DomainEvent[] = [
-      new XPEarnedEvent(this.userId, amount, source, context)
-    ];
-
-    if (newLevel !== oldLevel) {
-      this.level = newLevel;
-      this.lastLevelUp = new Date();
-      const levelReward = this.generateLevelReward(newLevel);
-      this.earnedRewards.push(levelReward);
-      
-      events.push(new LevelUpEvent(this.userId, oldLevel, newLevel, levelReward));
-    }
-
-    return events;
-  }
-
-  // Queries
-  getCurrentLevel(): ExperienceLevel { return this.level; }
-  getXPForNextLevel(): number {
-    return this.getXPThresholdForLevel(this.level.getNext()) - this.currentXP;
-  }
-  
-  canEarnXP(amount: number, source: XPSource): boolean {
-    // Business rule: daily limits, source validations
-    const dailyXP = this.getDailyXPFromSource(source);
-    return dailyXP + amount <= this.getDailyLimitForSource(source);
-  }
-
-  private calculateLevelFromXP(xp: number): ExperienceLevel {
-    if (xp < 500) return ExperienceLevel.BEGINNER;
-    if (xp < 1500) return ExperienceLevel.INTERMEDIATE; 
-    if (xp < 3000) return ExperienceLevel.ADVANCED;
-    return ExperienceLevel.EXPERT;
-  }
-
-  private generateLevelReward(level: ExperienceLevel): Reward {
-    const rewardMap = new Map([
-      [ExperienceLevel.INTERMEDIATE, new Reward('badge', 'Budget Master', 'Maîtrise des bases budgétaires')],
-      [ExperienceLevel.ADVANCED, new Reward('feature', 'Advanced Analysis', 'Analyses financières avancées débloquées')],
-      [ExperienceLevel.EXPERT, new Reward('title', 'Financial Expert', 'Expert financier certifié Fourmi')]
-    ]);
-    return rewardMap.get(level) || new Reward('badge', 'Achievement', 'Nouveau niveau atteint');
-  }
-}
-
-// Value Objects
-export class ExperienceLevel extends ValueObject<string> {
-  static readonly BEGINNER = new ExperienceLevel('beginner');
-  static readonly INTERMEDIATE = new ExperienceLevel('intermediate');
-  static readonly ADVANCED = new ExperienceLevel('advanced');  
-  static readonly EXPERT = new ExperienceLevel('expert');
-
-  getNext(): ExperienceLevel {
-    const levels = [ExperienceLevel.BEGINNER, ExperienceLevel.INTERMEDIATE, 
-                   ExperienceLevel.ADVANCED, ExperienceLevel.EXPERT];
-    const currentIndex = levels.findIndex(l => l.equals(this));
-    return levels[Math.min(currentIndex + 1, levels.length - 1)];
-  }
-}
-
-export enum XPSource {
-  QUEST_COMPLETION = 'quest_completion',
-  STEP_COMPLETION = 'step_completion',
-  PROFILE_UPDATE = 'profile_update',
-  AI_INTERACTION = 'ai_interaction',
-  PROJECT_CREATION = 'project_creation',
-  DAILY_LOGIN = 'daily_login'
-}
-
-export class Reward {
-  constructor(
-    public readonly type: 'badge' | 'feature' | 'title' | 'unlock',
-    public readonly name: string,
-    public readonly description: string,
-    public readonly earnedAt: Date = new Date()
-  ) {}
-}
-
-export class XPTransaction {
-  constructor(
-    public readonly amount: number,
-    public readonly source: XPSource,
-    public readonly context: string,
-    public readonly earnedAt: Date
-  ) {}
-}
-```
-
-### Domain Services
-
-```typescript
-export class QuestOrchestrationService {
+// Application Layer - Use Case for Quest Completion
+export class CompleteQuestUseCase {
   constructor(
     private questRepository: QuestRepository,
-    private progressionRepository: UserProgressionRepository,
-    private eventBus: DomainEventBus
+    private userProgressionRepository: UserProgressionRepository,
+    private rewardService: RewardService,
+    private analyticsService: AnalyticsService
   ) {}
 
-  async startNextRecommendedQuest(userId: UserId): Promise<void> {
-    const progression = await this.progressionRepository.getByUserId(userId);
-    const availableQuests = await this.getAvailableQuests(progression);
+  async execute(questId: QuestId, userId: UserId, results: QuestResults): Promise<void> {
+    // 1. Load aggregates
+    const quest = await this.questRepository.getById(questId);
+    const progression = await this.userProgressionRepository.getByUserId(userId);
     
-    const recommendedQuest = this.selectBestQuestFor(progression, availableQuests);
-    if (recommendedQuest) {
-      const events = progression.startQuest(recommendedQuest.getId());
-      await this.progressionRepository.save(progression);
-      this.eventBus.publishAll(events);
-    }
+    // 2. Domain business logic
+    quest.complete(results);
+    progression.completeQuest(questId, results);
+    
+    // 3. Cross-context orchestration (direct calls, no events)
+    const xpGained = this.rewardService.calculateXPForQuest(quest.getType());
+    progression.addExperiencePoints(XPPoints.create(xpGained));
+    
+    // 4. Persistence
+    await this.questRepository.save(quest);
+    await this.userProgressionRepository.save(progression);
+    
+    // 5. Analytics
+    this.analyticsService.trackQuestCompleted(questId.value, xpGained);
+  }
+}
+
+// Application Service - Reward Management
+export class RewardService {
+  calculateXPForQuest(questType: QuestType): number {
+    const xpMap = new Map([
+      [QuestType.BUDGET_SETUP, 100],
+      [QuestType.FINANCIAL_HABITS, 150],
+      [QuestType.PROJECT_CREATION, 200],
+      [QuestType.DEBT_ANALYSIS, 175]
+    ]);
+    
+    return xpMap.get(questType) || 50;
   }
 
-  private selectBestQuestFor(progression: UserProgression, quests: Quest[]): Quest | null {
-    // Business logic: prioriser selon niveau, objectifs, données manquantes
-    return quests
-      .filter(q => progression.canAccessQuest(q))
-      .sort((a, b) => this.calculatePriority(b, progression) - this.calculatePriority(a, progression))
-      [0] || null;
+  calculateXPForStep(stepType: StepType): number {
+    // Simple XP per step completion
+    return 25;
+  }
+
+  getAvailableRewards(userLevel: UserLevel): Reward[] {
+    const rewards = [
+      new Reward('badge', 'Budget Master', 'Maîtrise du budget', UserLevel.INTERMEDIATE),
+      new Reward('feature', 'Advanced Analysis', 'Analyses avancées', UserLevel.ADVANCED),
+      new Reward('title', 'Financial Expert', 'Expert financier', UserLevel.EXPERT)
+    ];
+    
+    return rewards.filter(r => r.isUnlockedAt(userLevel));
+  }
+}
+
+// Application Service - Educational Content (Independent)
+export class EducationalContentService {
+  private contentMap: Map<QuestId, EducationalContent> = new Map();
+  
+  constructor() {
+    this.initializeContent();
+  }
+
+  getContentForQuest(questId: QuestId): EducationalContent {
+    const content = this.contentMap.get(questId);
+    if (!content) {
+      throw new DomainError(`No educational content found for quest: ${questId.value}`);
+    }
+    return content;
+  }
+
+  getContentForStep(questId: QuestId, stepId: StepId): StepContent {
+    const questContent = this.getContentForQuest(questId);
+    return questContent.getStepContent(stepId);
+  }
+
+  private initializeContent(): void {
+    // Initialize educational content for each quest type
+    this.contentMap.set(
+      new QuestId('budget_setup'),
+      EducationalContent.create([
+        new StepContent('intro', 'Pour bien gérer votre budget...'),
+        new StepContent('income_collection', 'Commençons par vos revenus...'),
+        new StepContent('expense_collection', 'Maintenant vos dépenses...')
+      ])
+    );
+    // ... autres quêtes
   }
 }
 ```

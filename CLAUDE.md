@@ -309,3 +309,63 @@ Each step follows Red-Green-Refactor:
 ```
 
 **CRITICAL**: It's mandatory to have the docs before implementing any code related to a feature
+
+## Dependency Injection Pattern
+
+### Use Cases Architecture
+Follow the Use Cases pattern for Application Layer orchestration:
+
+```typescript
+// Singleton dependency injection (like Dependencies.ts example)
+export class Dependencies {
+  // Repositories (Infrastructure Layer)
+  private static _questRepository: QuestRepository | null = null;
+  private static _userProgressionRepository: UserProgressionRepository | null = null;
+  
+  // Services (Application Layer) 
+  private static _rewardService: RewardService | null = null;
+  private static _educationalContentService: EducationalContentService | null = null;
+  private static _analyticsService: AnalyticsService | null = null;
+
+  // Use Cases (Application Layer)
+  private static _completeQuestUseCase: CompleteQuestUseCase | null = null;
+  private static _startQuestUseCase: StartQuestUseCase | null = null;
+  
+  static initialize(): void {
+    // Initialize infrastructure adapters
+    this._questRepository = new ConvexQuestRepository();
+    this._userProgressionRepository = new ConvexUserProgressionRepository();
+    
+    // Initialize application services
+    this._rewardService = new RewardService();
+    this._educationalContentService = new EducationalContentService();
+    this._analyticsService = new PostHogAnalyticsService();
+    
+    // Initialize use cases with dependencies
+    this._completeQuestUseCase = new CompleteQuestUseCase(
+      this._questRepository,
+      this._userProgressionRepository,
+      this._rewardService,
+      this._analyticsService
+    );
+  }
+  
+  // Getters for use cases
+  static completeQuestUseCase(): CompleteQuestUseCase {
+    if (!this._completeQuestUseCase) throw new Error("Dependencies not initialized");
+    return this._completeQuestUseCase;
+  }
+}
+```
+
+### Cross-Context Communication
+**NO EventBus** - Use direct service calls in Use Cases:
+- Use Cases orchestrate multiple aggregates
+- Direct calls between services in Application Layer
+- React Context for UI state, not domain events
+
+### Rewards System  
+**RewardService** (Application Layer) - not a domain aggregate:
+- XPPoints as Value Object in UserProgression aggregate
+- Simple XP calculation based on quest/step type
+- Reward configuration in service, not domain logic
