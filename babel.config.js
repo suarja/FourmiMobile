@@ -6,13 +6,7 @@ module.exports = function (api) {
   return {
     presets: ["babel-preset-expo"],
     plugins: [
-      [
-        "@babel/plugin-proposal-decorators",
-        {
-          legacy: true,
-        },
-      ],
-      ["@babel/plugin-proposal-optional-catch-binding"],
+
       "react-native-reanimated/plugin", // NOTE: this must be last in the plugins
     ],
   }
