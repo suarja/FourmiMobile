@@ -1,77 +1,123 @@
-# Welcome to your new ignited app!
+# FourmiMobile - Financial Education Quest System
 
-> The latest and greatest boilerplate for Infinite Red opinions
+> A React Native financial education app built with Domain Driven Design
 
-This is the boilerplate that [Infinite Red](https://infinite.red) uses as a way to test bleeding-edge changes to our React Native stack.
+FourmiMobile transforms financial management into an engaging quest-based learning experience. Users progress through guided educational quests that combine data collection, AI-powered analysis, and personalized financial insights.
 
-- [Quick start documentation](https://github.com/infinitered/ignite/blob/master/docs/boilerplate/Boilerplate.md)
-- [Full documentation](https://github.com/infinitered/ignite/blob/master/docs/README.md)
+Built with [Ignite](https://infinite.red/ignite) React Native boilerplate, implementing Domain Driven Design (DDD) and Test Driven Development (TDD).
+
+## Quest System Overview
+
+### Core Concept
+Each **Quest** combines:
+- 🎬 **Educational scenarios** - Contextual financial guidance
+- 📝 **Data collection** - Forms or voice input with AI validation
+- 🤖 **Smart analysis** - AI-powered insights and recommendations  
+- 📊 **Profile updates** - Dynamic financial health tracking
+- 🎯 **Progression** - XP rewards and feature unlocking
+
+### Architecture
+- **Domain Driven Design** with 3 bounded contexts (User Progression, Financial Data, Project Management)
+- **Use Cases pattern** for cross-context orchestration
+- **Value Objects** for type-safe financial calculations
+- **Test Driven Development** with comprehensive coverage
 
 ## Getting Started
 
+### Development Setup
 ```bash
-pnpm install
-pnpm run start
+pnpm install              # Install dependencies
+pnpm start                # Start Expo development server
+pnpm run ios              # Run on iOS simulator
+pnpm run android          # Run on Android emulator
 ```
 
-To make things work on your local simulator, or on your phone, you need first to [run `eas build`](https://github.com/infinitered/ignite/blob/master/docs/expo/EAS.md). We have many shortcuts on `package.json` to make it easier:
-
+### Building
 ```bash
-pnpm run build:ios:sim # build for ios simulator
-pnpm run build:ios:dev # build for ios device
-pnpm run build:ios:prod # build for ios device
+pnpm run build:ios:sim    # Build for iOS simulator
+pnpm run build:ios:dev    # Build for iOS device (development)
+pnpm run build:android:sim # Build for Android simulator
 ```
 
-### `./assets` directory
-
-This directory is designed to organize and store various assets, making it easy for you to manage and use them in your application. The assets are further categorized into subdirectories, including `icons` and `images`:
-
-```tree
-assets
-├── icons
-└── images
+### Testing & Quality
+```bash
+pnpm test                 # Run Jest test suite
+pnpm run test:watch       # Run tests in watch mode
+pnpm run lint             # Run ESLint with auto-fix
+pnpm run compile          # TypeScript type checking
+pnpm run test:maestro     # Run E2E tests
 ```
 
-**icons**
-This is where your icon assets will live. These icons can be used for buttons, navigation elements, or any other UI components. The recommended format for icons is PNG, but other formats can be used as well.
+## Project Structure
 
-Ignite comes with a built-in `Icon` component. You can find detailed usage instructions in the [docs](https://github.com/infinitered/ignite/blob/master/docs/boilerplate/app/components/Icon.md).
-
-**images**
-This is where your images will live, such as background images, logos, or any other graphics. You can use various formats such as PNG, JPEG, or GIF for your images.
-
-Another valuable built-in component within Ignite is the `AutoImage` component. You can find detailed usage instructions in the [docs](https://github.com/infinitered/ignite/blob/master/docs/Components-AutoImage.md).
-
-How to use your `icon` or `image` assets:
-
-```typescript
-import { Image } from 'react-native';
-
-const MyComponent = () => {
-  return (
-    <Image source={require('assets/images/my_image.png')} />
-  );
-};
+### DDD Layer Organization
+```
+app/
+├── components/          # Reusable UI components (Ignite standard)
+├── screens/            # Screen components with i18n and theming
+├── navigators/         # TypeScript-strict navigation
+├── services/           # Application layer services
+├── context/            # React context providers
+├── domain/             # Domain layer (aggregates, value objects)
+├── application/        # Use cases and application services
+└── infrastructure/     # External adapters (Convex, PostHog)
 ```
 
-## Running Maestro end-to-end tests
+### Feature Development
+Every feature requires documentation before code:
+```
+docs/features/[FEATURE_NAME]/
+├── requirements.md          # User stories and acceptance criteria
+├── roadmap.md              # Step-by-step implementation plan
+└── technical-design.md     # Architecture decisions and API contracts
+```
 
-Follow our [Maestro Setup](https://ignitecookbook.com/docs/recipes/MaestroSetup) recipe.
+## Key Technologies
 
-## Next Steps
+- **Framework**: React Native with Expo + Ignite boilerplate
+- **Language**: TypeScript with strict mode
+- **Architecture**: Domain Driven Design (DDD) with Use Cases pattern  
+- **Testing**: Jest + Maestro E2E testing
+- **Analytics**: PostHog with privacy-first approach
+- **Backend**: Convex (flexible, may evolve)
+- **State**: React Context + MMKV for persistence
 
-### Ignite Cookbook
+## Development Methodology
 
-[Ignite Cookbook](https://ignitecookbook.com/) is an easy way for developers to browse and share code snippets (or “recipes”) that actually work.
+### TDD + DDD Approach
+1. **Feature Documentation First** - Requirements and roadmap before any code
+2. **Red-Green-Refactor** - Write failing tests, minimal implementation, refactor
+3. **Domain-Centric Design** - Business logic in aggregates, orchestration in Use Cases
+4. **Frequent Commits** - One commit per sub-step with descriptive messages
 
-### Upgrade Ignite boilerplate
+### Code Conventions
+- **Internationalization**: All user text via `tx` prop: `<Text tx="welcomeScreen.title" />`
+- **Theming**: Use `useAppTheme()` hook, automatic light/dark mode support
+- **Navigation**: TypeScript-strict with param lists in `AppNavigator.tsx`  
+- **Import Paths**: `@/` for app code, `@assets/` for assets
 
-Read our [Upgrade Guide](https://ignitecookbook.com/docs/recipes/UpdatingIgnite) to learn how to upgrade your Ignite project.
+### Analytics & Privacy
+- **PostHog Integration**: Track user journeys and quest progression
+- **Privacy-First**: No sensitive financial data in analytics
+- **GDPR Compliance**: User consent management and data export/deletion
 
-## Community
+## Quest System Flow
 
-⭐️ Help us out by [starring on GitHub](https://github.com/infinitered/ignite), filing bug reports in [issues](https://github.com/infinitered/ignite/issues) or [ask questions](https://github.com/infinitered/ignite/discussions).
+```
+🎯 User starts quest → 📖 Educational content → 📝 Data input (form/voice) 
+    ↓
+🤖 AI validation → 👤 Human approval → 💾 Profile update → 🏆 XP reward
+```
 
-💬 Join us on [Slack](https://join.slack.com/t/infiniteredcommunity/shared_invite/zt-1f137np4h-zPTq_CbaRFUOR_glUFs2UA) to discuss.
+## Domain Boundaries
 
-📰 Make our Editor-in-chief happy by [reading the React Native Newsletter](https://reactnativenewsletter.com/).
+- **User Progression**: Quests, steps, XP, feature unlocking
+- **Financial Data**: Budget, income/expenses, AI fact extraction  
+- **Project Management**: Real estate analysis, debt consolidation
+
+## Development Resources
+
+- **Domain Documentation**: `docs/plan/DOMAIN_MODEL_DDD.md`
+- **Implementation Plan**: `docs/plan/IMPLEMENTATION_ROADMAP.md`
+- **Claude Instructions**: `CLAUDE.md` (for AI pair programming)
+- **Ignite Docs**: [Official documentation](https://github.com/infinitered/ignite/tree/master/docs)
